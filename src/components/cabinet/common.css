@@ -1,0 +1,42 @@
+.cabinet-container {
+  background-color: #fef7ff;
+}
+
+.main-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background-color: #fef7ff;
+}
+
+.chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.chip {
+  border-radius: 4px;
+  text-align: center;
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: normal;
+  letter-spacing: 0.24px;
+}
+
+.cabinet-title {
+  color: var(--Text_Color, #00312d);
+  font-size: 28px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: normal;
+  letter-spacing: 0.42px;
+  overflow-wrap: break-word; /* разрешает перенос слов */
+  word-wrap: break-word;
+  white-space: normal;
+}
+
+.chip-selected {
+  background-color: #eafde7;
+}
