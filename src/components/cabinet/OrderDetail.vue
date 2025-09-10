@@ -8,6 +8,16 @@
       </v-card-title>
       <v-card-text>
         <ProgressComponent :progress="orderProgress"></ProgressComponent>
+        
+        <!-- Информация о доставке -->
+        <DeliveryInfo
+          v-if="deliveryInfo"
+          :delivery-info="deliveryInfo"
+          :order-id="order.id"
+          :order-status="order.status"
+          :show-create-button="store.userData?.role === 'SEAMSTRESS' && !isOwnOrder"
+        />
+        
         <v-row>
           <v-col cols="12" md="6">
             <v-card class="seamstress-card px-4 py-6" elevation="0">
@@ -15,6 +25,14 @@
                 <v-col cols="12" md="8">
                   <v-alert :color="statusColor" class="alert-status mb-0 ms-4">
                     <span class="alert-text">{{ status }}</span>
+                  </v-alert>
+                  <v-alert
+                    v-if="store.userData?.role === 'SEAMSTRESS' && isOwnOrder"
+                    type="warning"
+                    variant="tonal"
+                    class="mt-2 ms-4"
+                  >
+                    Действия швеи для собственного заказа запрещены.
                   </v-alert>
                 </v-col>
                 <v-col cols="12" md="4">
@@ -66,7 +84,7 @@
                   />
 
                   <v-btn
-                    v-if="order.status === 'NEW' && store.userData?.role === 'SEAMSTRESS'"
+                    v-if="order.status === 'NEW' && store.userData?.role === 'SEAMSTRESS' && !isOwnOrder"
                     @click="openAcceptOrderDialog(order.id)"
                     size="x-large"
                     color="primary"
@@ -86,7 +104,7 @@
                   />
 
                   <v-btn
-                    v-if="order.status === 'ACCEPTED' && store.userData?.role === 'SEAMSTRESS'"
+                    v-if="order.status === 'ACCEPTED' && store.userData?.role === 'SEAMSTRESS' && !isOwnOrder"
                     @click="openRejectOrderDialog(order.id)"
                     size="x-large"
                     color="red"
@@ -106,7 +124,7 @@
                   />
 
                   <v-btn
-                    v-if="order.status === 'SENT' && store.userData?.role === 'SEAMSTRESS'"
+                    v-if="order.status === 'SENT' && store.userData?.role === 'SEAMSTRESS' && !isOwnOrder"
                     @click="openTakeOrderDialog(order.id)"
                     size="x-large"
                     color="primary"
@@ -126,7 +144,7 @@
                   />
 
                   <v-btn
-                    v-if="order.status === 'IN_PROGRESS' && store.userData?.role === 'SEAMSTRESS'"
+                    v-if="order.status === 'IN_PROGRESS' && store.userData?.role === 'SEAMSTRESS' && !isOwnOrder"
                     @click="openSendToClientDialog(order.id)"
                     size="x-large"
                     color="primary"
@@ -286,6 +304,7 @@ import { scrollChatListToBottom } from '@/utils/scroll'
 import { storeToRefs } from 'pinia'
 import DialogConfirmation from './DialogConfirmation.vue'
 import ProgressComponent from './ProgressComponent.vue'
+import DeliveryInfo from '@/components/delivery/DeliveryInfo.vue'
 
 const sender = useSystemMessage()
 
@@ -340,6 +359,12 @@ const scrollToBottom = async () => {
   await nextTick() // Ждем обновления DOM
   scrollChatListToBottom(chatList.value)
 }
+
+// Собственный ли это заказ для текущего пользователя-швеи
+const isOwnOrder = computed(() => {
+  if (!order.value || !store.userData) return false
+  return store.userData.role === 'SEAMSTRESS' && order.value.clientId === store.userData.id
+})
 
 /**
  * Флаг, управляющий видимостью диалога отмены заказа.
@@ -506,14 +531,34 @@ const confirmAcceptOrder = async () => {
     showError('ID заказа не определен.')
     return
   }
+  // Защита от принятия собственного заказа: швея не может принять заказ, если она же клиент
+  if (order.value && store.userData?.role === 'SEAMSTRESS' && order.value.clientId === store.userData?.id) {
+    showError('Вы не можете принять собственный заказ.')
+    dialogAcceptOrder.value = false
+    return
+  }
   try {
-    await axios.put(`/api/orders/${orderId}/accept`)
+    // Отправляем PUT запрос с пустым телом, но с правильными заголовками
+    const response = await axios.put(`/api/orders/${orderId}/accept`, {}, {
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    })
     notify({ type: 'success', text: 'Заказ успешно принят!' })
     await fetchOrderDetails(props.orderNumber)
     await sender.sendSystemMessage(orderId, 'Заказ был принят.')
-  } catch (error) {
-    showError('Ошибка при принятии заказа.')
+  } catch (error: any) {
     console.error('Ошибка принятия заказа:', error)
+    
+    if (error.response?.status === 403) {
+      showError('У вас нет прав для принятия этого заказа. Возможно, это ваш собственный заказ или заказ уже принят.')
+    } else if (error.response?.status === 404) {
+      showError('Заказ не найден.')
+    } else if (error.response?.status === 401) {
+      showError('Необходимо войти в систему.')
+    } else {
+      showError('Ошибка при принятии заказа: ' + (error.response?.data?.message || error.message))
+    }
   } finally {
     dialogAcceptOrder.value = false
   }
@@ -530,6 +575,11 @@ const confirmRejectOrder = async () => {
   const orderId = order.value?.id
   if (!orderId) {
     showError('ID заказа не определен.')
+    return
+  }
+  if (isOwnOrder.value) {
+    showError('Вы не можете отказаться от собственного заказа как швея.')
+    dialogRejectOrder.value = false
     return
   }
   try {
@@ -613,6 +663,11 @@ const confirmTakeOrder = async () => {
     showError('ID заказа не определен.')
     return
   }
+  if (isOwnOrder.value) {
+    showError('Вы не можете брать в работу собственный заказ.')
+    dialogTakeOrder.value = false
+    return
+  }
   try {
     await axios.put(`/api/orders/${orderId}/take-in-work`)
     notify({ type: 'success', text: 'Заказ взят в работу!' })
@@ -644,6 +699,11 @@ const confirmSendToClient = async () => {
   const orderId = order.value?.id
   if (!orderId) {
     showError('ID заказа не определен.')
+    return
+  }
+  if (isOwnOrder.value) {
+    showError('Вы не можете отправлять собственный заказ клиенту.')
+    dialogSendToClient.value = false
     return
   }
   try {
@@ -736,6 +796,7 @@ const address = ref('')
 const note = ref('')
 const remark = ref('')
 const title = ref('')
+const deliveryInfo = ref<any>(null)
 
 const myServiceData = ref<Service>()
 
@@ -796,6 +857,24 @@ const fetchOrderDetails = async (orderNumber: string) => {
       paymentMethod: string
       defectDescription?: string
       dimensions?: string
+      deliveryInfo?: {
+        offer: {
+          id: string
+          tariff_name: string
+          price: number
+          estimated_waiting: number
+          currency: string
+        }
+        deliveryForm: {
+          fromAddress: string
+          toAddress: string
+          senderName: string
+          senderPhone: string
+          recipientName: string
+          recipientPhone: string
+          comment?: string
+        }
+      }
       // ... other properties ...
     }
 
@@ -806,6 +885,9 @@ const fetchOrderDetails = async (orderNumber: string) => {
     completionTime.value = additionalInfo.deliveryTime
     price.value = additionalInfo.price
     note.value = additionalInfo.deliveryMethod + ', ' + additionalInfo.paymentMethod
+    
+    // Извлекаем информацию о доставке
+    deliveryInfo.value = additionalInfo.deliveryInfo || null
     remark.value = ''
     if (additionalInfo.defectDescription) {
       remark.value = additionalInfo.defectDescription

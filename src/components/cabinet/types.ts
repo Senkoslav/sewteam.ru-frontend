@@ -48,6 +48,7 @@ export interface Order {
   statusColor: string;
   price: string;
   selected?: boolean;
+  additionalInfo?: string;
 }
 
 export interface OrderPay {

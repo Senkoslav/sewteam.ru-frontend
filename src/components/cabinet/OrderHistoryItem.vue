@@ -37,7 +37,14 @@
           </slot>
         </v-col>
         <v-col cols="auto">
-          <v-chip :color="getChipColor(order)" label>{{ order.status }}</v-chip>
+          <div class="d-flex flex-column align-center">
+            <v-chip :color="getChipColor(order)" label>{{ order.status }}</v-chip>
+            <DeliveryStatus 
+              v-if="order.additionalInfo"
+              :additional-info="order.additionalInfo"
+              :order-status="order.status"
+            />
+          </div>
         </v-col>
         <v-col cols="auto">
           <p class="order-info-text">{{ order.price }}</p>
@@ -51,6 +58,7 @@
 import type { Order, OrderPay } from './types';
 import { useRouter } from 'vue-router';
 import { ref } from 'vue'
+import DeliveryStatus from '@/components/delivery/DeliveryStatus.vue'
 
 const props = defineProps<{
   order: Order;

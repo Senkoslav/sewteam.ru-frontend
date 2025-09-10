@@ -3,6 +3,11 @@
  */
 export interface UserRegistrationDto {
   /**
+   * Идентификатор пользователя.
+   * @type {number}
+   */
+  id: number
+  /**
    * Имя пользователя.
    * @type {string}
    */

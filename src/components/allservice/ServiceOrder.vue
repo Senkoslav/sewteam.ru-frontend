@@ -39,7 +39,7 @@
                     ></v-text-field>
                   </v-col>
                   <v-col cols="12" md="6">
-                    <v-text-field
+                    <v-select
                       v-model="formData.deliveryMethod"
                       label="Выберите способ доставки"
                       variant="outlined"
@@ -47,8 +47,10 @@
                       class="order-input"
                       prepend-inner-icon="mdi:mdi-truck-delivery-outline"
                       :rules="[(value) => !!value || 'Способ доставки обязателен для заполнения']"
-                      readonly
-                    ></v-text-field>
+                      :items="deliveryMethods"
+                      item-title="text"
+                      item-value="value"
+                    ></v-select>
                   </v-col>
                 </v-row>
                 <v-text-field
@@ -111,6 +113,18 @@
                     </v-card>
                   </v-col>
                 </v-row>
+                
+                <!-- Компонент расчета доставки Яндекс -->
+                <div v-if="formData.deliveryMethod === 'yandex'" class="mt-4">
+                  <YandexDeliveryCalculator
+                    ref="deliveryCalculator"
+                    :service-id="props.serviceId"
+                    :service-name="props.title"
+                    :service-price="props.price || 0"
+                    @delivery-selected="onDeliverySelected"
+                  />
+                </div>
+                
                 <div class="checkbox-group">
                   <v-checkbox
                     v-model="formData.agreementPersonalData"
@@ -380,6 +394,7 @@
 <script setup lang="ts">
 import { reactive, ref, inject } from 'vue'
 import DialogMini from '@/components/ui/DialogMini.vue'
+import YandexDeliveryCalculator from '@/components/delivery/YandexDeliveryCalculator.vue'
 import { notify } from '@kyvg/vue3-notification'
 import { type AxiosInstance } from 'axios'
 import { useRouter } from 'vue-router'
@@ -410,7 +425,7 @@ const formData = reactive({
   dimensions: '',
   defectDescription: '',
   paymentMethod: 'Оплата картой',
-  deliveryMethod: 'Яндекс-доставка',
+  deliveryMethod: '',
   seamstress: props.seamstress,
   photo: null,
   video: null,
@@ -421,24 +436,46 @@ const formData = reactive({
   deliveryTime: props.deliveryTime,
   price: props.price,
 })
+
+const deliveryMethods = [
+  { text: 'Самовывоз', value: 'pickup' },
+  { text: 'Яндекс.Доставка', value: 'yandex' },
+  { text: 'Почта России', value: 'post' },
+  { text: 'Курьерская служба', value: 'courier' }
+]
 const loading = ref(false)
+const deliveryCalculator = ref<InstanceType<typeof YandexDeliveryCalculator> | null>(null)
+const selectedDeliveryOffer = ref<any>(null)
 
 const photoPreview = ref<string | null>(null)
 const videoPreview = ref<string | null>(null)
 
-const handlePhotoChange = (file: File) => {
-  if (file) {
-    photoPreview.value = URL.createObjectURL(file)
+const handlePhotoChange = (files: File[] | File | null) => {
+  if (files) {
+    const file = Array.isArray(files) ? files[0] : files
+    if (file instanceof File) {
+      photoPreview.value = URL.createObjectURL(file)
+    }
   } else {
     photoPreview.value = null
   }
 }
 
-const handleVideoChange = (file: File) => {
-  if (file) {
-    videoPreview.value = URL.createObjectURL(file)
+const handleVideoChange = (files: File[] | File | null) => {
+  if (files) {
+    const file = Array.isArray(files) ? files[0] : files
+    if (file instanceof File) {
+      videoPreview.value = URL.createObjectURL(file)
+    }
   } else {
     videoPreview.value = null
+  }
+}
+
+const onDeliverySelected = (offer: any) => {
+  selectedDeliveryOffer.value = offer
+  if (offer) {
+    notify({ text: `Выбран тариф доставки: ${offer.tariff_name || 'Курьерская доставка'}`, type: 'info' })
   }
 }
 
@@ -449,7 +486,24 @@ const submitOrder = async () => {
       notify({ text: 'Ошибка: Axios не внедрён!', type: 'error' })
       return
     }
-    const additionalInfo = JSON.stringify(formData)
+
+    // Проверяем, что если выбрана Яндекс.Доставка, то выбран тариф
+    if (formData.deliveryMethod === 'yandex' && !selectedDeliveryOffer.value) {
+      notify({ text: 'Пожалуйста, рассчитайте и выберите тариф доставки', type: 'warn' })
+      loading.value = false
+      return
+    }
+
+    // Подготавливаем данные заказа с информацией о доставке
+    const orderFormData = {
+      ...formData,
+      deliveryInfo: selectedDeliveryOffer.value ? {
+        offer: selectedDeliveryOffer.value,
+        deliveryForm: deliveryCalculator.value?.deliveryForm
+      } : null
+    }
+
+    const additionalInfo = JSON.stringify(orderFormData)
     console.log('additionalInfo:', additionalInfo)
     const orderData = {
       clientId: null, //  Получить client_id
